@@ -1,10 +1,20 @@
 import json
+from typing import Annotated
 
-from app.llm_client import complete_chat
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+
+from app.llm_client import LLMResponseError, complete_chat
 
 
-def review_code(task: str, code: str) -> str:
-    return complete_chat(
+class ReviewResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    has_significant_issues: bool
+    review: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def review_code_with_result(task: str, code: str) -> ReviewResult:
+    response = complete_chat(
         [
             {
                 "role": "system",
@@ -17,7 +27,11 @@ def review_code(task: str, code: str) -> str:
                     "Для каждого замечания укажи место в коде, опиши проблему, "
                     "её последствия и предложи конкретное исправление. "
                     "Если существенных ошибок нет, явно напиши об этом. "
-                    "Верни замечания и рекомендации без полной переписи кода."
+                    "Верни только объект JSON без Markdown с двумя полями. "
+                    "В has_significant_issues укажи true, если есть существенные "
+                    "замечания, требующие исправления, иначе false. "
+                    "В review помести непустой текст замечаний и рекомендаций "
+                    "без полной переписи кода."
                 ),
             },
             {
@@ -26,3 +40,11 @@ def review_code(task: str, code: str) -> str:
             },
         ]
     )
+    try:
+        return ReviewResult.model_validate_json(response)
+    except ValidationError:
+        raise LLMResponseError("Модель вернула ревью в некорректном формате.") from None
+
+
+def review_code(task: str, code: str) -> str:
+    return review_code_with_result(task, code).review

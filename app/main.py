@@ -7,6 +7,7 @@ from pydantic import BaseModel, StringConstraints, field_validator
 from app.agents.generator import generate_code
 from app.agents.reviewer import review_code
 from app.llm_client import LLMConfigurationError, LLMResponseError
+from app.workflow import SolveResult, solve_task
 
 
 PROJECT_NAME = "Мультиагентная система для помощи в генерации и ревью кода"
@@ -74,3 +75,15 @@ def review(request: ReviewRequest) -> ReviewResponse:
         raise HTTPException(502, "Не удалось получить замечания от сервиса ревью.") from None
 
     return ReviewResponse(review=comments)
+
+
+@app.post("/solve")
+def solve(request: GenerateRequest) -> SolveResult:
+    try:
+        return solve_task(request.task)
+    except LLMConfigurationError:
+        raise HTTPException(503, "Сервис решения задач не настроен.") from None
+    except APITimeoutError:
+        raise HTTPException(504, "Сервис решения задач не ответил вовремя.") from None
+    except (APIError, LLMResponseError):
+        raise HTTPException(502, "Не удалось получить результат от сервиса решения задач.") from None
