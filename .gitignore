@@ -1,0 +1,25 @@
+
+# Секретные ключи и настройки
+.env
+.env.*
+!.env.example
+
+# Виртуальное окружение Python
+.venv/
+venv/
+
+# Временные файлы Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Локальная база данных
+*.db
+*.sqlite3
+
+# Настройки редактора
+.vscode/
+
+# Системные файлы
+.DS_Store
+Thumbs.db
