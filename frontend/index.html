@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f7fb">
+    <title>AI Code Assistant</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+    <aside class="sidebar">
+        <a class="brand" href="#workspace">
+            <span class="brand-icon" aria-hidden="true">&lt;/&gt;</span>
+            <span>AI Code Assistant</span>
+        </a>
+        <nav aria-label="Разделы">
+            <a href="#workspace" aria-current="page"><span aria-hidden="true">⌘</span> Генерация</a>
+            <a href="#history"><span aria-hidden="true">◷</span> История</a>
+            <a href="#statistics"><span aria-hidden="true">▥</span> Статистика</a>
+        </nav>
+    </aside>
+
+    <main>
+        <section id="workspace" aria-labelledby="workspace-title">
+            <header class="page-header">
+                <h1 id="workspace-title">Генерация кода</h1>
+                <p>Опишите задачу. Один агент напишет код, другой проверит его.</p>
+            </header>
+            <div class="workspace-grid">
+                <form id="task-form" class="card task-card">
+                    <h2><label for="task">Задача</label></h2>
+                    <p id="task-hint" class="hint">Укажите язык, ожидаемый результат и важные условия.</p>
+                    <textarea id="task" name="task" required aria-describedby="task-hint"
+                        placeholder="Например, напиши функцию на Python, которая возвращает последний элемент списка или None, если список пуст."></textarea>
+                    <button id="run" class="primary" type="submit">
+                        <span class="spinner" aria-hidden="true" hidden></span>
+                        <span id="run-label">Сгенерировать код</span>
+                    </button>
+                    <p id="solve-status" class="message" role="status"></p>
+                </form>
+
+                <section class="card results-card" aria-labelledby="results-title">
+                    <h2 id="results-title">Результат</h2>
+                    <div id="result-empty" class="empty-result">
+                        <span class="empty-icon" aria-hidden="true">&lt;/&gt;</span>
+                        <p id="empty-title">Здесь появится код</p>
+                        <p id="empty-description" class="hint">Отправьте задачу, чтобы получить решение и замечания ревьюера.</p>
+                    </div>
+                    <div id="result" hidden>
+                        <dl class="result-meta">
+                            <div><dt>Итерации</dt><dd id="iterations"></dd></div>
+                            <div><dt>ID результата</dt><dd id="result-id"></dd></div>
+                        </dl>
+                        <section class="code-block">
+                            <div class="code-heading">
+                                <h3>Итоговый код</h3>
+                                <button type="button" class="secondary copy" data-copy="final-code" aria-label="Копировать итоговый код">Копировать</button>
+                            </div>
+                            <pre><code id="final-code"></code></pre>
+                        </section>
+                        <section class="code-block">
+                            <div class="code-heading">
+                                <h3>Первоначальный код</h3>
+                                <button type="button" class="secondary copy" data-copy="initial-code" aria-label="Копировать первоначальный код">Копировать</button>
+                            </div>
+                            <pre><code id="initial-code"></code></pre>
+                        </section>
+                        <p id="copy-status" class="message" role="status"></p>
+                        <section class="review">
+                            <h3>Замечания ревьюера</h3>
+                            <p id="review-text"></p>
+                        </section>
+                        <form id="rating-form" class="rating">
+                            <fieldset>
+                                <legend>Оцените результат</legend>
+                                <div class="score-options">
+                                    <label><input type="radio" name="score" value="1" required><span>1</span></label>
+                                    <label><input type="radio" name="score" value="2"><span>2</span></label>
+                                    <label><input type="radio" name="score" value="3"><span>3</span></label>
+                                    <label><input type="radio" name="score" value="4"><span>4</span></label>
+                                    <label><input type="radio" name="score" value="5"><span>5</span></label>
+                                </div>
+                            </fieldset>
+                            <button class="secondary" type="submit">Сохранить оценку</button>
+                            <p id="rating-status" class="message" role="status"></p>
+                        </form>
+                    </div>
+                </section>
+            </div>
+        </section>
+
+        <section id="history" aria-labelledby="history-title" hidden>
+            <header class="page-header">
+                <h1 id="history-title">История оценок</h1>
+                <p>Откройте задачу, чтобы посмотреть код, ревью и сохранённую оценку.</p>
+            </header>
+            <div class="card">
+                <p id="history-status" class="message" role="status"></p>
+                <ul id="history-list" class="history-list"></ul>
+                <div id="history-pages" class="pages" hidden>
+                    <button id="previous-page" type="button" class="secondary">Назад</button>
+                    <span id="page-number"></span>
+                    <button id="next-page" type="button" class="secondary">Далее</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="statistics" aria-labelledby="statistics-title" hidden>
+            <header class="page-header">
+                <h1 id="statistics-title">Статистика</h1>
+                <p>Сводка по результатам, которые получили оценку.</p>
+            </header>
+            <p id="stats-status" class="message" role="status"></p>
+            <div id="stats-content" hidden>
+                <dl class="stats-summary">
+                    <div class="card"><dt>Количество оценок</dt><dd id="stats-count"></dd></div>
+                    <div class="card"><dt>Средний балл</dt><dd id="stats-average"></dd></div>
+                </dl>
+                <section class="card distribution">
+                    <h2>Распределение оценок</h2>
+                    <ul id="stats-distribution"></ul>
+                </section>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

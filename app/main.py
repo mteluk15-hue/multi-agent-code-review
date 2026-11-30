@@ -4,11 +4,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from openai import APIError, APITimeoutError
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
@@ -20,6 +22,7 @@ from app.workflow import SolveResult, solve_task
 
 
 PROJECT_NAME = "Мультиагентная система для помощи в генерации и ревью кода"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 logger = logging.getLogger(__name__)
 
 
@@ -30,6 +33,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title=PROJECT_NAME, lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="frontend")
 
 
 @app.exception_handler(sqlite3.Error)
@@ -67,6 +71,12 @@ class SolveResponse(SolveResult):
     result_id: UUID
 
 
+@dataclass
+class StoredResultResponse(SolveResponse):
+    task: str
+    score: int | None
+
+
 class RatingRequest(BaseModel):
     score: Annotated[int, Field(strict=True, ge=1, le=5)]
 
@@ -88,7 +98,12 @@ class RatingStats(BaseModel):
     distribution: dict[int, int]
 
 
-@app.get("/")
+@app.get("/", response_class=FileResponse, include_in_schema=False)
+def frontend() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/api/info")
 def root() -> dict[str, str]:
     return {"name": PROJECT_NAME, "status": "ok"}
 
@@ -145,6 +160,14 @@ def solve(request: GenerateRequest) -> SolveResponse:
         iterations=result.iterations,
         review=result.review,
     )
+
+
+@app.get("/results/{result_id}", response_model=StoredResultResponse)
+def read_result(result_id: str) -> dict[str, str | int | None]:
+    result = database.get_result(result_id)
+    if result is None:
+        raise HTTPException(404, "Результат не найден.")
+    return result
 
 
 @app.put("/results/{result_id}/rating", response_model=RatingResponse)

@@ -60,6 +60,21 @@ def save_result(task: str, result: SolveResult) -> UUID:
     return result_id
 
 
+def get_result(result_id: str) -> dict[str, str | int | None] | None:
+    with connect() as connection:
+        row = connection.execute(
+            """
+            SELECT s.id AS result_id, s.task, s.initial_code, s.final_code,
+                   s.iterations, s.review, r.score
+            FROM solve_results AS s
+            LEFT JOIN ratings AS r ON r.result_id = s.id
+            WHERE s.id = ?
+            """,
+            (result_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def save_rating(result_id: str, score: int) -> dict[str, str | int] | None:
     now = datetime.now(UTC).isoformat(timespec="microseconds")
     with connect() as connection:

@@ -26,7 +26,7 @@ def complete_chat(messages: list[ChatCompletionMessageParam]) -> str:
     with OpenAI(
         api_key=api_key,
         base_url=base_url,
-        timeout=30.0,
+        timeout=90.0,
         max_retries=0,
     ) as client:
         response = client.chat.completions.create(model=model, messages=messages)
