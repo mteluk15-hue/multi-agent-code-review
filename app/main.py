@@ -1,9 +1,18 @@
+import logging
+import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from openai import APIError, APITimeoutError
-from pydantic import BaseModel, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from app import database
 from app.agents.generator import generate_code
 from app.agents.reviewer import review_code
 from app.llm_client import LLMConfigurationError, LLMResponseError
@@ -11,8 +20,22 @@ from app.workflow import SolveResult, solve_task
 
 
 PROJECT_NAME = "Мультиагентная система для помощи в генерации и ревью кода"
+logger = logging.getLogger(__name__)
 
-app = FastAPI(title=PROJECT_NAME)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    database.initialize_database()
+    yield
+
+
+app = FastAPI(title=PROJECT_NAME, lifespan=lifespan)
+
+
+@app.exception_handler(sqlite3.Error)
+async def handle_database_error(_request: Request, error: sqlite3.Error) -> JSONResponse:
+    logger.error("Ошибка SQLite", exc_info=error)
+    return JSONResponse(status_code=503, content={"detail": "Хранилище временно недоступно."})
 
 
 class GenerateRequest(BaseModel):
@@ -37,6 +60,32 @@ class ReviewRequest(BaseModel):
 
 class ReviewResponse(BaseModel):
     review: str
+
+
+@dataclass
+class SolveResponse(SolveResult):
+    result_id: UUID
+
+
+class RatingRequest(BaseModel):
+    score: Annotated[int, Field(strict=True, ge=1, le=5)]
+
+
+class RatingResponse(BaseModel):
+    result_id: UUID
+    score: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class RatingHistoryItem(RatingResponse):
+    task: str
+
+
+class RatingStats(BaseModel):
+    count: int
+    average: float | None
+    distribution: dict[int, int]
 
 
 @app.get("/")
@@ -78,12 +127,45 @@ def review(request: ReviewRequest) -> ReviewResponse:
 
 
 @app.post("/solve")
-def solve(request: GenerateRequest) -> SolveResult:
+def solve(request: GenerateRequest) -> SolveResponse:
     try:
-        return solve_task(request.task)
+        result = solve_task(request.task)
     except LLMConfigurationError:
         raise HTTPException(503, "Сервис решения задач не настроен.") from None
     except APITimeoutError:
         raise HTTPException(504, "Сервис решения задач не ответил вовремя.") from None
     except (APIError, LLMResponseError):
         raise HTTPException(502, "Не удалось получить результат от сервиса решения задач.") from None
+
+    result_id = database.save_result(request.task, result)
+    return SolveResponse(
+        result_id=result_id,
+        initial_code=result.initial_code,
+        final_code=result.final_code,
+        iterations=result.iterations,
+        review=result.review,
+    )
+
+
+@app.put("/results/{result_id}/rating", response_model=RatingResponse)
+def rate_result(result_id: str, request: RatingRequest) -> dict[str, str | int]:
+    rating = database.save_rating(result_id, request.score)
+    if rating is None:
+        raise HTTPException(404, "Результат не найден.")
+    return rating
+
+
+@app.get("/ratings", response_model=list[RatingHistoryItem])
+def rating_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+) -> list[dict[str, str | int]]:
+    return database.list_ratings(limit, offset)
+
+
+@app.get("/ratings/stats")
+def rating_stats() -> RatingStats:
+    distribution = database.count_ratings_by_score()
+    count = sum(distribution.values())
+    total = sum(score * frequency for score, frequency in distribution.items())
+    return RatingStats(count=count, average=total / count if count else None, distribution=distribution)
