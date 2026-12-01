@@ -1,4 +1,5 @@
 import logging
+import re
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,9 +16,9 @@ from openai import APIError, APITimeoutError
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from app import database
-from app.agents.generator import generate_code
+from app.agents.generator import TaskClarificationRequired, generate_code
 from app.agents.reviewer import review_code
-from app.llm_client import LLMConfigurationError, LLMResponseError
+from app.llm_client import LLMConfigurationError, LLMResponseError, ProgrammingLanguage
 from app.workflow import SolveResult, solve_task
 
 
@@ -42,17 +43,51 @@ async def handle_database_error(_request: Request, error: sqlite3.Error) -> JSON
     return JSONResponse(status_code=503, content={"detail": "Хранилище временно недоступно."})
 
 
+MAX_TASK_LENGTH = 8000
+MAX_REVIEW_CODE_LENGTH = 32000
+LANGUAGE_NAMES = {
+    name.casefold(): name for name in ("Python", "C++", "JavaScript", "Java", "C#")
+}
+EXPLICIT_LANGUAGE = re.compile(
+    r"(?<!\w)(?:на(?:\s+языке)?|(?:written\s+)?in|using)\s+"
+    r"[`«\"]?(Python|C\+\+|JavaScript|Java|C#)(?![\w+#])",
+    re.IGNORECASE,
+)
+
+
 class GenerateRequest(BaseModel):
-    task: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    task: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TASK_LENGTH)
+    ]
+    language: ProgrammingLanguage = "Python"
+
+    @field_validator("task")
+    @classmethod
+    def validate_task(cls, task: str) -> str:
+        if not any(character.isalnum() for character in task):
+            raise ValueError("Опишите задачу словами, например укажите ожидаемый результат.")
+        return task
+
+    def check_language(self) -> None:
+        mentioned = {
+            LANGUAGE_NAMES[match.group(1).casefold()]
+            for match in EXPLICIT_LANGUAGE.finditer(self.task)
+        }
+        if len(mentioned) == 1 and self.language not in mentioned:
+            requested = next(iter(mentioned))
+            raise HTTPException(
+                422,
+                f"В задаче указан {requested}, а выбран {self.language}. "
+                "Измените язык в списке или уточните текст задачи.",
+            )
 
 
 class GenerateResponse(BaseModel):
     code: str
 
 
-class ReviewRequest(BaseModel):
-    task: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    code: str
+class ReviewRequest(GenerateRequest):
+    code: Annotated[str, Field(max_length=MAX_REVIEW_CODE_LENGTH)]
 
     @field_validator("code")
     @classmethod
@@ -115,8 +150,11 @@ def health() -> dict[str, str]:
 
 @app.post("/generate")
 def generate(request: GenerateRequest) -> GenerateResponse:
+    request.check_language()
     try:
-        code = generate_code(request.task)
+        code = generate_code(request.task, request.language)
+    except TaskClarificationRequired as error:
+        raise HTTPException(422, str(error)) from None
     except LLMConfigurationError:
         raise HTTPException(503, "Сервис генерации не настроен.") from None
     except APITimeoutError:
@@ -129,8 +167,9 @@ def generate(request: GenerateRequest) -> GenerateResponse:
 
 @app.post("/review")
 def review(request: ReviewRequest) -> ReviewResponse:
+    request.check_language()
     try:
-        comments = review_code(request.task, request.code)
+        comments = review_code(request.task, request.code, request.language)
     except LLMConfigurationError:
         raise HTTPException(503, "Сервис ревью не настроен.") from None
     except APITimeoutError:
@@ -143,8 +182,11 @@ def review(request: ReviewRequest) -> ReviewResponse:
 
 @app.post("/solve")
 def solve(request: GenerateRequest) -> SolveResponse:
+    request.check_language()
     try:
-        result = solve_task(request.task)
+        result = solve_task(request.task, request.language)
+    except TaskClarificationRequired as error:
+        raise HTTPException(422, str(error), headers={"X-Task-Status": "clarification"}) from None
     except LLMConfigurationError:
         raise HTTPException(503, "Сервис решения задач не настроен.") from None
     except APITimeoutError:

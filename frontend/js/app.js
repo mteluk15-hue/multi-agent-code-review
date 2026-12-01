@@ -1,9 +1,10 @@
-import { getResult, saveRating, solveTask } from "./api.js";
+import { getResult, saveRating, solveTask, TaskClarificationError } from "./api.js";
 import { initHistory, loadStats } from "./history.js";
 
 const byId = (id) => document.getElementById(id);
 const taskForm = byId("task-form");
 const taskInput = byId("task");
+const languageField = byId("languages");
 const ratingForm = byId("rating-form");
 const resultPanel = byId("result");
 const runButton = byId("run");
@@ -14,10 +15,11 @@ let currentResult = null;
 let openingResult = false;
 let activeSection = "";
 
-function message(id, text = "", error = false) {
+function message(id, text = "", kind = "info") {
     const element = byId(id);
+    element.toggleAttribute("data-error", kind === "error");
+    element.toggleAttribute("data-clarification", kind === "clarification");
     element.textContent = text;
-    element.toggleAttribute("data-error", error);
 }
 
 function displayResult(result) {
@@ -46,6 +48,7 @@ const loadHistory = initHistory(async (id) => {
         const result = await getResult(id);
         if (activeSection === "history" && !runButton.disabled) {
             taskInput.value = result.task;
+            taskInput.removeAttribute("aria-invalid");
             message("solve-status");
             displayResult(result);
             location.hash = "workspace";
@@ -79,28 +82,57 @@ for (const link of links) {
 }
 navigate();
 
-taskInput.addEventListener("input", () => taskInput.setCustomValidity(""));
+function showTaskError(text) {
+    taskInput.setAttribute("aria-invalid", "true");
+    message("solve-status", text, "error");
+    taskInput.focus();
+}
+
+taskInput.addEventListener("invalid", (event) => {
+    event.preventDefault();
+    showTaskError(taskInput.validity.tooLong
+        ? "Сократите задачу до 8 000 символов."
+        : "Опишите задачу словами и укажите ожидаемый результат.");
+});
+taskInput.addEventListener("input", () => {
+    if (taskInput.hasAttribute("aria-invalid")) {
+        taskInput.removeAttribute("aria-invalid");
+        message("solve-status");
+    }
+});
 taskForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (runButton.disabled) return;
     const task = taskInput.value.trim();
-    if (!task) {
-        taskInput.setCustomValidity("Опишите задачу.");
-        taskInput.reportValidity();
+    if (!/[\p{L}\p{N}]/u.test(task)) {
+        showTaskError("Опишите задачу словами и укажите ожидаемый результат.");
+        return;
+    }
+    if (task.length > taskInput.maxLength) {
+        showTaskError("Сократите задачу до 8 000 символов.");
         return;
     }
 
+    const language = taskForm.elements.language.value;
     runButton.disabled = true;
+    languageField.disabled = true;
+    taskInput.readOnly = true;
     spinner.hidden = false;
     byId("run-label").textContent = "Агенты работают…";
     message("solve-status", "Генерация и ревью могут занять несколько минут.");
     try {
-        displayResult(await solveTask(task));
+        displayResult(await solveTask(task, language));
         message("solve-status");
     } catch (error) {
-        message("solve-status", error.message, true);
+        if (error instanceof TaskClarificationError) {
+            message("solve-status", `Уточните задание. ${error.message}`, "clarification");
+        } else {
+            message("solve-status", error.message, "error");
+        }
     } finally {
         runButton.disabled = false;
+        languageField.disabled = false;
+        taskInput.readOnly = false;
         spinner.hidden = true;
         byId("run-label").textContent = "Сгенерировать код";
     }
@@ -124,7 +156,7 @@ ratingForm.addEventListener("submit", async (event) => {
         if (activeSection === "history") loadHistory();
         if (activeSection === "statistics") loadStats();
     } catch (error) {
-        if (currentResult === result) message("rating-status", error.message, true);
+        if (currentResult === result) message("rating-status", error.message, "error");
     } finally {
         button.disabled = false;
         fieldset.disabled = false;
@@ -137,7 +169,7 @@ for (const button of document.querySelectorAll("[data-copy]")) {
             await navigator.clipboard.writeText(byId(button.dataset.copy).textContent);
             message("copy-status", "Код скопирован.");
         } catch {
-            message("copy-status", "Копирование недоступно. Выделите код и скопируйте его вручную.", true);
+            message("copy-status", "Копирование недоступно. Выделите код и скопируйте его вручную.", "error");
         }
     });
 }

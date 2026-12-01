@@ -29,10 +29,37 @@
             </header>
             <div class="workspace-grid">
                 <form id="task-form" class="card task-card">
-                    <h2><label for="task">Задача</label></h2>
-                    <p id="task-hint" class="hint">Укажите язык, ожидаемый результат и важные условия.</p>
-                    <textarea id="task" name="task" required aria-describedby="task-hint"
-                        placeholder="Например, напиши функцию на Python, которая возвращает последний элемент списка или None, если список пуст."></textarea>
+                    <h2>Задача</h2>
+                    <p id="task-hint" class="hint">Опишите ожидаемый результат и важные условия. До 8 000 символов.</p>
+                    <fieldset id="languages" class="language-field" aria-describedby="language-hint">
+                        <legend class="field-label">Язык программирования</legend>
+                        <div class="language-options">
+                            <label class="language-chip">
+                                <input type="radio" name="language" value="Python" checked>
+                                <span>Python</span>
+                            </label>
+                            <label class="language-chip">
+                                <input type="radio" name="language" value="C++">
+                                <span>C++</span>
+                            </label>
+                            <label class="language-chip">
+                                <input type="radio" name="language" value="JavaScript">
+                                <span>JavaScript</span>
+                            </label>
+                            <label class="language-chip">
+                                <input type="radio" name="language" value="Java">
+                                <span>Java</span>
+                            </label>
+                            <label class="language-chip">
+                                <input type="radio" name="language" value="C#">
+                                <span>C#</span>
+                            </label>
+                        </div>
+                        <p id="language-hint" class="hint">Выбранный язык используется при генерации, проверке и исправлении кода</p>
+                    </fieldset>
+                    <label class="field-label task-label" for="task">Описание задачи</label>
+                    <textarea id="task" name="task" required maxlength="8000" aria-describedby="task-hint"
+                        placeholder="Например, напиши функцию, которая возвращает последний элемент списка. Учти случай, когда список пуст."></textarea>
                     <button id="run" class="primary" type="submit">
                         <span class="spinner" aria-hidden="true" hidden></span>
                         <span id="run-label">Сгенерировать код</span>
