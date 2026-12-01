@@ -75,10 +75,16 @@
                         <p id="empty-description" class="hint">Отправьте задачу, чтобы получить решение и замечания ревьюера.</p>
                     </div>
                     <div id="result" hidden>
+                        <p id="result-status" class="message" role="status"></p>
+                        <dl class="result-task">
+                            <dt>Исходная задача</dt>
+                            <dd id="result-task"></dd>
+                        </dl>
                         <dl class="result-meta">
                             <div><dt>Итерации</dt><dd id="iterations"></dd></div>
                             <div><dt>ID результата</dt><dd id="result-id"></dd></div>
                         </dl>
+                        <p id="result-warning" class="message" data-warning role="status"></p>
                         <section class="code-block">
                             <div class="code-heading">
                                 <h3>Итоговый код</h3>

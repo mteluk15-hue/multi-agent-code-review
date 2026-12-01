@@ -14,6 +14,7 @@ class SolveResult:
     final_code: str
     iterations: int
     review: str
+    revision_limit_reached: bool
 
 
 def solve_task(task: str, language: ProgrammingLanguage = "Python") -> SolveResult:
@@ -32,4 +33,5 @@ def solve_task(task: str, language: ProgrammingLanguage = "Python") -> SolveResu
         final_code=current_code,
         iterations=iterations,
         review=result.review,
+        revision_limit_reached=iterations == MAX_REVISIONS and result.has_significant_issues,
     )

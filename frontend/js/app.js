@@ -6,12 +6,15 @@ const taskForm = byId("task-form");
 const taskInput = byId("task");
 const languageField = byId("languages");
 const ratingForm = byId("rating-form");
+const ratingField = ratingForm.querySelector("fieldset");
+const ratingButton = ratingForm.querySelector("button");
 const resultPanel = byId("result");
 const runButton = byId("run");
 const spinner = runButton.querySelector(".spinner");
 const sections = [...document.querySelectorAll("main > section")];
 const links = [...document.querySelectorAll("nav a")];
 let currentResult = null;
+let savingRating = false;
 let openingResult = false;
 let activeSection = "";
 
@@ -24,6 +27,11 @@ function message(id, text = "", kind = "info") {
 
 function displayResult(result) {
     currentResult = result;
+    byId("result-task").textContent = result.task;
+    message("result-status");
+    message("result-warning", result.revision_limit_reached
+        ? "Достигнут предел исправлений. В итоговом коде могут оставаться существенные ошибки"
+        : "");
     byId("result-id").textContent = result.result_id;
     byId("iterations").textContent = result.iterations;
     byId("initial-code").textContent = result.initial_code;
@@ -39,6 +47,12 @@ function displayResult(result) {
     resultPanel.hidden = false;
 }
 
+function updateRatingAvailability() {
+    const disabled = runButton.disabled || savingRating;
+    ratingField.disabled = disabled;
+    ratingButton.disabled = disabled;
+}
+
 const loadHistory = initHistory(async (id) => {
     if (runButton.disabled || openingResult) {
         throw new Error("Дождитесь завершения текущего запроса.");
@@ -47,6 +61,10 @@ const loadHistory = initHistory(async (id) => {
     try {
         const result = await getResult(id);
         if (activeSection === "history" && !runButton.disabled) {
+            if (taskInput.value && taskInput.value !== result.task
+                && !window.confirm("Заменить текущий текст задачи текстом из истории?")) {
+                return;
+            }
             taskInput.value = result.task;
             taskInput.removeAttribute("aria-invalid");
             message("solve-status");
@@ -115,15 +133,22 @@ taskForm.addEventListener("submit", async (event) => {
 
     const language = taskForm.elements.language.value;
     runButton.disabled = true;
+    updateRatingAvailability();
     languageField.disabled = true;
     taskInput.readOnly = true;
     spinner.hidden = false;
     byId("run-label").textContent = "Агенты работают…";
     message("solve-status", "Генерация и ревью могут занять несколько минут.");
+    if (currentResult) {
+        message("result-status", "Идёт новая генерация. Здесь показан предыдущий результат.");
+    }
     try {
         displayResult(await solveTask(task, language));
         message("solve-status");
     } catch (error) {
+        if (currentResult) {
+            message("result-status", "Новый результат не получен. Здесь показан предыдущий результат.");
+        }
         if (error instanceof TaskClarificationError) {
             message("solve-status", `Уточните задание. ${error.message}`, "clarification");
         } else {
@@ -131,6 +156,7 @@ taskForm.addEventListener("submit", async (event) => {
         }
     } finally {
         runButton.disabled = false;
+        updateRatingAvailability();
         languageField.disabled = false;
         taskInput.readOnly = false;
         spinner.hidden = true;
@@ -140,13 +166,11 @@ taskForm.addEventListener("submit", async (event) => {
 
 ratingForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = ratingForm.querySelector("button");
-    if (!currentResult || button.disabled) return;
+    if (!currentResult || ratingButton.disabled) return;
     const result = currentResult;
     const score = Number(ratingForm.elements.score.value);
-    const fieldset = ratingForm.querySelector("fieldset");
-    button.disabled = true;
-    fieldset.disabled = true;
+    savingRating = true;
+    updateRatingAvailability();
     message("rating-status", "Сохраняем оценку…");
     try {
         const rating = await saveRating(result.result_id, score);
@@ -158,8 +182,8 @@ ratingForm.addEventListener("submit", async (event) => {
     } catch (error) {
         if (currentResult === result) message("rating-status", error.message, "error");
     } finally {
-        button.disabled = false;
-        fieldset.disabled = false;
+        savingRating = false;
+        updateRatingAvailability();
     }
 });
 

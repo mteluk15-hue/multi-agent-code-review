@@ -56,7 +56,7 @@ class SolveTaskTests(unittest.TestCase):
 
         result = solve_task(TASK)
 
-        self.assertEqual(result, SolveResult(FIRST_ELEMENT_CODE, CORRECT_CODE, 1, NO_ISSUES))
+        self.assertEqual(result, SolveResult(FIRST_ELEMENT_CODE, CORRECT_CODE, 1, NO_ISSUES, False))
         self.assert_agent_requests([
             ("generator", TASK),
             ("reviewer", {"task": TASK, "code": FIRST_ELEMENT_CODE}),
@@ -70,7 +70,7 @@ class SolveTaskTests(unittest.TestCase):
 
         result = solve_task(TASK)
 
-        self.assertEqual(result, SolveResult(CORRECT_CODE, CORRECT_CODE, 0, NO_ISSUES))
+        self.assertEqual(result, SolveResult(CORRECT_CODE, CORRECT_CODE, 0, NO_ISSUES, False))
         self.assert_agent_requests([
             ("generator", TASK),
             ("reviewer", {"task": TASK, "code": CORRECT_CODE}),
@@ -94,7 +94,9 @@ class SolveTaskTests(unittest.TestCase):
         result = solve_task(TASK)
 
         self.assertEqual(MAX_REVISIONS, 2)
-        self.assertEqual(result, SolveResult(FIRST_ELEMENT_CODE, MUTATING_CODE, 2, remaining_feedback))
+        self.assertEqual(
+            result, SolveResult(FIRST_ELEMENT_CODE, MUTATING_CODE, 2, remaining_feedback, True)
+        )
         self.assert_agent_requests([
             ("generator", TASK),
             ("reviewer", {"task": TASK, "code": FIRST_ELEMENT_CODE}),
@@ -103,6 +105,24 @@ class SolveTaskTests(unittest.TestCase):
             ("generator", {"task": TASK, "code": LAST_ELEMENT_CODE, "review": second_feedback}),
             ("reviewer", {"task": TASK, "code": MUTATING_CODE}),
         ])
+
+    def test_second_revision_can_resolve_all_significant_issues(self) -> None:
+        self.llm.generator.side_effect = [
+            generation_response(FIRST_ELEMENT_CODE),
+            generation_response(LAST_ELEMENT_CODE),
+            generation_response(CORRECT_CODE),
+        ]
+        self.llm.reviewer.side_effect = [
+            review_response(True, "Используй последний элемент."),
+            review_response(True, "Учти пустой список."),
+            review_response(False, NO_ISSUES),
+        ]
+
+        result = solve_task(TASK)
+
+        self.assertEqual(result, SolveResult(FIRST_ELEMENT_CODE, CORRECT_CODE, 2, NO_ISSUES, False))
+        self.assertEqual(self.llm.generator.call_count, 3)
+        self.assertEqual(self.llm.reviewer.call_count, 3)
 
     def test_explicit_language_is_used_at_every_step(self) -> None:
         task = "Переверни строку."

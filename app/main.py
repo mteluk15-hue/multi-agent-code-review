@@ -3,7 +3,6 @@ import re
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -19,7 +18,7 @@ from app import database
 from app.agents.generator import TaskClarificationRequired, generate_code
 from app.agents.reviewer import review_code
 from app.llm_client import LLMConfigurationError, LLMResponseError, ProgrammingLanguage
-from app.workflow import SolveResult, solve_task
+from app.workflow import solve_task
 
 
 PROJECT_NAME = "Мультиагентная система для помощи в генерации и ревью кода"
@@ -101,14 +100,17 @@ class ReviewResponse(BaseModel):
     review: str
 
 
-@dataclass
-class SolveResponse(SolveResult):
+class SolveResponse(BaseModel):
     result_id: UUID
-
-
-@dataclass
-class StoredResultResponse(SolveResponse):
     task: str
+    initial_code: str
+    final_code: str
+    iterations: int
+    review: str
+    revision_limit_reached: bool | None
+
+
+class StoredResultResponse(SolveResponse):
     score: int | None
 
 
@@ -197,15 +199,17 @@ def solve(request: GenerateRequest) -> SolveResponse:
     result_id = database.save_result(request.task, result)
     return SolveResponse(
         result_id=result_id,
+        task=request.task,
         initial_code=result.initial_code,
         final_code=result.final_code,
         iterations=result.iterations,
         review=result.review,
+        revision_limit_reached=result.revision_limit_reached,
     )
 
 
 @app.get("/results/{result_id}", response_model=StoredResultResponse)
-def read_result(result_id: str) -> dict[str, str | int | None]:
+def read_result(result_id: str) -> dict[str, str | int | bool | None]:
     result = database.get_result(result_id)
     if result is None:
         raise HTTPException(404, "Результат не найден.")

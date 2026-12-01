@@ -23,6 +23,7 @@ def initialize_database() -> None:
     with connect() as connection:
         connection.executescript(
             """
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS solve_results (
                 id TEXT PRIMARY KEY NOT NULL,
                 task TEXT NOT NULL,
@@ -30,6 +31,7 @@ def initialize_database() -> None:
                 final_code TEXT NOT NULL,
                 iterations INTEGER NOT NULL,
                 review TEXT NOT NULL,
+                revision_limit_reached INTEGER CHECK (revision_limit_reached IN (0, 1)),
                 created_at TEXT NOT NULL
             );
 
@@ -41,6 +43,12 @@ def initialize_database() -> None:
             );
             """
         )
+        columns = connection.execute("PRAGMA table_info(solve_results)")
+        if not any(column["name"] == "revision_limit_reached" for column in columns):
+            connection.execute(
+                "ALTER TABLE solve_results ADD COLUMN revision_limit_reached INTEGER "
+                "CHECK (revision_limit_reached IN (0, 1))"
+            )
 
 
 def save_result(task: str, result: SolveResult) -> UUID:
@@ -49,30 +57,37 @@ def save_result(task: str, result: SolveResult) -> UUID:
         connection.execute(
             """
             INSERT INTO solve_results
-                (id, task, initial_code, final_code, iterations, review, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (id, task, initial_code, final_code, iterations, review,
+                 revision_limit_reached, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(result_id), task, result.initial_code, result.final_code,
-                result.iterations, result.review, datetime.now(UTC).isoformat(timespec="microseconds"),
+                result.iterations, result.review, result.revision_limit_reached,
+                datetime.now(UTC).isoformat(timespec="microseconds"),
             ),
         )
     return result_id
 
 
-def get_result(result_id: str) -> dict[str, str | int | None] | None:
+def get_result(result_id: str) -> dict[str, str | int | bool | None] | None:
     with connect() as connection:
         row = connection.execute(
             """
             SELECT s.id AS result_id, s.task, s.initial_code, s.final_code,
-                   s.iterations, s.review, r.score
+                   s.iterations, s.review, s.revision_limit_reached, r.score
             FROM solve_results AS s
             LEFT JOIN ratings AS r ON r.result_id = s.id
             WHERE s.id = ?
             """,
             (result_id,),
         ).fetchone()
-    return dict(row) if row is not None else None
+    if row is None:
+        return None
+    result = dict(row)
+    if result["revision_limit_reached"] is not None:
+        result["revision_limit_reached"] = bool(result["revision_limit_reached"])
+    return result
 
 
 def save_rating(result_id: str, score: int) -> dict[str, str | int] | None:
